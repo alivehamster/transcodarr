@@ -96,17 +96,6 @@ export function genNodes(order: OrderedFilter[]): FlowExportObject['nodes'] {
     },
   ]
 
-  if (order.length === 0) {
-    nodes.push({
-      id: '2',
-      type: 'default',
-      position: { x: 100, y: 100 },
-      deletable: false,
-      style: { border: '2px solid #22c55e' },
-      data: { label: 'Transcode', id: 'transcode' },
-    })
-  }
-
   let pos = 75
 
   for (const item of order) {

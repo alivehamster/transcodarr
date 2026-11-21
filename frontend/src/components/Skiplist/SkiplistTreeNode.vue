@@ -13,6 +13,21 @@ function handleCheckboxChange(event: Event) {
     checkboxChange(props.node.id, props.node.path, event.target.checked)
   }
 }
+
+function handleRowClick(event: MouseEvent) {
+  if (event.target instanceof HTMLInputElement) {
+    return
+  }
+
+  if (!(event.currentTarget instanceof HTMLElement)) {
+    return
+  }
+
+  const checkbox = event.currentTarget.querySelector('input[type="checkbox"]')
+  if (checkbox instanceof HTMLInputElement) {
+    checkbox.click()
+  }
+}
 </script>
 
 <template>
@@ -23,7 +38,7 @@ function handleCheckboxChange(event: Event) {
         <SkiplistTreeNode v-for="child in node.children" :key="child.name" :node="child" />
       </ul>
     </details>
-    <div v-else class="p-1 rounded-md">
+    <div v-else class="p-1 rounded-md" @click="handleRowClick">
       <span>
         <input type="checkbox" :checked="node.id !== null" @change="handleCheckboxChange" />
         {{ node.name }}

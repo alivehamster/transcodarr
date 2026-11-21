@@ -1,11 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import {
-  VueFlow,
-  useVueFlow,
-  type Node,
-  type Edge,
-} from '@vue-flow/core'
+import { VueFlow, useVueFlow, type Node, type Edge } from '@vue-flow/core'
 import { Background } from '@vue-flow/background'
 import { filters, genOrder, genNodes, genEdges, createNodeId, type OrderedFilter } from './filters'
 
@@ -25,9 +20,18 @@ const emit = defineEmits<{
   save: [payload: OrderedFilter[]]
 }>()
 
-const { onConnect, onEdgeUpdateStart, onEdgeUpdate, onEdgeUpdateEnd, addEdges, updateEdge, removeEdges, addNodes, toObject, getEdges } = useVueFlow()
-
-
+const {
+  onConnect,
+  onEdgeUpdateStart,
+  onEdgeUpdate,
+  onEdgeUpdateEnd,
+  addEdges,
+  updateEdge,
+  removeEdges,
+  addNodes,
+  toObject,
+  getEdges,
+} = useVueFlow()
 
 const nodes = ref<Node[]>([])
 const edges = ref<Edge[]>([])
@@ -44,7 +48,7 @@ function newNode(type?: string, data?: any) {
     id: createNodeId(),
     type: type ?? 'default',
     position: { x: 250, y: 250 },
-    data: data
+    data: data,
   }
 
   addNodes([newNode])
@@ -53,8 +57,9 @@ function newNode(type?: string, data?: any) {
 // Add edge when a connection is made, removing any existing edge on the same handles
 onConnect((params) => {
   const existing = getEdges.value.filter(
-    (e) => (e.source === params.source && e.sourceHandle === params.sourceHandle)
-      || (e.target === params.target && e.targetHandle === params.targetHandle)
+    (e) =>
+      (e.source === params.source && e.sourceHandle === params.sourceHandle) ||
+      (e.target === params.target && e.targetHandle === params.targetHandle),
   )
   removeEdges(existing)
   addEdges([params])
@@ -79,10 +84,6 @@ onEdgeUpdateEnd(({ edge }) => {
   }
 })
 
-function log() {
-  console.log(genOrder(toObject()))
-}
-
 function handleSave() {
   const result = genOrder(toObject())
   if (typeof result === 'string') {
@@ -97,16 +98,25 @@ function handleSave() {
 
 <template>
   <div class="fixed inset-0 z-60 flex items-center justify-center bg-black/50">
-
     <div class="flex flex-col w-4/5 h-4/5 bg-white rounded-lg shadow-lg overflow-hidden">
-      <div v-if="saveError" class="mx-4 mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+      <div
+        v-if="saveError"
+        class="mx-4 mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+      >
         {{ saveError }}
       </div>
 
       <div class="flex flex-row min-h-0 flex-1">
         <div class="w-4/5">
-          <VueFlow v-model:nodes="nodes" v-model:edges="edges" edges-updatable="target" fit-view-on-init
-            :default-zoom="1.5" :min-zoom="0.2" :max-zoom="4">
+          <VueFlow
+            v-model:nodes="nodes"
+            v-model:edges="edges"
+            edges-updatable="target"
+            fit-view-on-init
+            :default-zoom="1.5"
+            :min-zoom="0.2"
+            :max-zoom="4"
+          >
             <Background pattern-color="#aaa" :gap="16" />
             <template #node-codec="nodeProps">
               <codec v-bind="nodeProps" />
@@ -120,24 +130,35 @@ function handleSave() {
           </VueFlow>
         </div>
         <div class="w-1/5 flex flex-col items-center justify-between">
-
           <div class="w-full flex flex-col items-center gap-4 pt-10">
-            <div v-for="filter in filters" :key="filter.data.id" class="flex w-full items-center justify-center gap-2">
-              <button class="bg-blue-500 hover:bg-blue-400 w-3/5 h-15 rounded-lg cursor-pointer"
-                @click="newNode(filter.type, filter.data)">
-                {{
-                  filter.data.label }}
+            <div
+              v-for="filter in filters"
+              :key="filter.data.id"
+              class="flex w-full items-center justify-center gap-2"
+            >
+              <button
+                class="bg-blue-500 hover:bg-blue-400 w-3/5 h-15 rounded-lg cursor-pointer"
+                @click="newNode(filter.type, filter.data)"
+              >
+                {{ filter.data.label }}
               </button>
               <Tooltip v-if="filter.tooltip" :text="filter.tooltip"></Tooltip>
             </div>
             <!-- <button class="bg-gray-500 hover:bg-gray-400 w-3/5 h-15 rounded-lg cursor-pointer" @click="log">Log</button> -->
-
           </div>
           <div class="w-full flex flex-col items-center gap-4 pb-10">
-            <button class="bg-red-500 hover:bg-red-400 w-3/5 h-15 rounded-lg cursor-pointer"
-              @click="emit('cancel')">Cancel</button>
-            <button class="bg-green-500 hover:bg-green-400 w-3/5 h-15 rounded-lg cursor-pointer"
-              @click="handleSave">Save</button>
+            <button
+              class="bg-red-500 hover:bg-red-400 w-3/5 h-15 rounded-lg cursor-pointer"
+              @click="emit('cancel')"
+            >
+              Cancel
+            </button>
+            <button
+              class="bg-green-500 hover:bg-green-400 w-3/5 h-15 rounded-lg cursor-pointer"
+              @click="handleSave"
+            >
+              Save
+            </button>
           </div>
         </div>
       </div>
