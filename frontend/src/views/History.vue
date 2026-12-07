@@ -6,7 +6,7 @@ const loading = ref(true)
 
 async function fetchHistory() {
   try {
-    const response = await fetch('/api/history')
+    const response = await fetch('/api/history/get')
     history.value = (await response.json()) ?? []
   } catch (error) {
     console.error('Error fetching history:', error)

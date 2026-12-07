@@ -102,7 +102,7 @@ async function handleSave() {
     },
   }
 
-  const url = props.id !== undefined ? '/api/editLibrary' : '/api/createLibrary'
+  const url = props.id !== undefined ? '/api/libraries/edit' : '/api/libraries/create'
   const method = props.id !== undefined ? 'PUT' : 'POST'
 
   try {
@@ -127,7 +127,7 @@ async function handleSave() {
 
 onMounted(() => {
   if (props.id !== undefined) {
-    fetch(`/api/library/${props.id}`)
+    fetch(`/api/libraries/get/${props.id}`)
       .then((response) => response.json())
       .then((data: Library) => {
         name.value = data.name ?? ''
@@ -143,7 +143,7 @@ onMounted(() => {
       })
   }
 
-  fetch('/api/handbrakeProfiles')
+  fetch('/api/profiles/')
     .then((response) => response.json())
     .then((data: Record<string, string[]>) => {
       profilesByCategory.value = data

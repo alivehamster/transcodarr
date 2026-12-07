@@ -97,7 +97,15 @@ func main() {
 
 	app := fiber.New()
 
-	app.Get("/api/libraries", func(c fiber.Ctx) error {
+	api := app.Group("/api")
+	libraries := api.Group("/libraries")
+	jobs := api.Group("/jobs")
+	profiles := api.Group("/profiles")
+	skiplist := api.Group("/skiplist")
+	history := api.Group("/history")
+
+	// Libraries
+	libraries.Get("/list", func(c fiber.Ctx) error {
 		var libraries []internal.Library
 
 		rows, err := db.Query("SELECT id, name, cron, COALESCE(lastRun, '') FROM libraries")
@@ -121,15 +129,8 @@ func main() {
 		return c.JSON(libraries)
 	})
 
-	app.Get("/api/runningJob", func(c fiber.Ctx) error {
-		job := js.RunningJob()
-		return c.JSON(fiber.Map{"job": job})
-	})
-
-	app.Get("/api/library/:id", func(c fiber.Ctx) error {
-		idstr := c.Params("id")
-
-		id, err := strconv.Atoi(idstr)
+	libraries.Get("/get/:id", func(c fiber.Ctx) error {
+		id, err := strconv.Atoi(c.Params("id"))
 		if err != nil {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid library ID"})
 		}
@@ -151,58 +152,8 @@ func main() {
 		return c.JSON(lib)
 	})
 
-	app.Get("/api/handbrakeProfiles", func(c fiber.Ctx) error {
-		profiles, err := internal.GetHandBrakeProfiles()
-		if err != nil {
-			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to fetch HandBrake profiles"})
-		}
-		return c.JSON(profiles)
-	})
-
-	app.Get("/api/customProfile", func(c fiber.Ctx) error {
-		data, err := os.ReadFile("config/custom-presets.json")
-		if err != nil {
-			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to read custom profile"})
-		}
-
-		c.Set("Content-Type", "application/json")
-		return c.Send(data)
-	})
-
-	app.Get("/api/skiplist/:id", func(c fiber.Ctx) error {
-		idstr := c.Params("id")
-
-		id, err := strconv.Atoi(idstr)
-		if err != nil {
-			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid library ID"})
-		}
-
-		rows, err := db.Query("SELECT id, path, description FROM skiplist WHERE library_id = ?", id)
-		if err != nil {
-			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to fetch skiplist"})
-		}
-		defer rows.Close()
-
-		var skiplist []internal.Skip
-		for rows.Next() {
-			var skip internal.Skip
-			if err := rows.Scan(&skip.ID, &skip.Path, &skip.Description); err != nil {
-				return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to parse skiplist data"})
-			}
-			skiplist = append(skiplist, skip)
-		}
-
-		if skiplist == nil {
-			skiplist = []internal.Skip{}
-		}
-
-		return c.JSON(skiplist)
-	})
-
-	app.Get("/api/libItems/:id", func(c fiber.Ctx) error {
-		idstr := c.Params("id")
-
-		id, err := strconv.Atoi(idstr)
+	libraries.Get("/files/:id", func(c fiber.Ctx) error {
+		id, err := strconv.Atoi(c.Params("id"))
 		if err != nil {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid library ID"})
 		}
@@ -221,11 +172,189 @@ func main() {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to parse library config"})
 		}
 
-		items := internal.GetlibItems(lib)
-		return c.JSON(items)
+		return c.JSON(internal.GetlibItems(lib))
 	})
 
-	app.Get("/api/history", func(c fiber.Ctx) error {
+	libraries.Post("/create", func(c fiber.Ctx) error {
+		var lib internal.Library
+		if err := c.Bind().JSON(&lib); err != nil {
+			return c.Status(fiber.StatusBadRequest).SendString(err.Error())
+		}
+
+		if _, err := cron.ParseStandard(lib.Cron); err != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid cron expression"})
+		}
+
+		configJSON, err := json.Marshal(lib.Config)
+		if err != nil {
+			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to serialize library config"})
+		}
+
+		result, err := db.Exec("INSERT INTO libraries (name, cron, config) VALUES (?, ?, ?)", lib.Name, lib.Cron, string(configJSON))
+		if err != nil {
+			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create library"})
+		}
+
+		id, _ := result.LastInsertId()
+		lib.ID = int(id)
+		if err := js.EditSchedule(db, lib); err != nil {
+			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to schedule job"})
+		}
+
+		return c.JSON(lib)
+	})
+
+	libraries.Put("/edit", func(c fiber.Ctx) error {
+		var lib internal.Library
+		if err := c.Bind().JSON(&lib); err != nil {
+			return c.Status(fiber.StatusBadRequest).SendString(err.Error())
+		}
+
+		if _, err := cron.ParseStandard(lib.Cron); err != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid cron expression"})
+		}
+
+		configJSON, err := json.Marshal(lib.Config)
+		if err != nil {
+			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to serialize library config"})
+		}
+
+		result, err := db.Exec("UPDATE libraries SET name = ?, cron = ?, config = ? WHERE id = ?", lib.Name, lib.Cron, string(configJSON), lib.ID)
+		if err != nil {
+			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update library"})
+		}
+
+		rows, _ := result.RowsAffected()
+		if rows == 0 {
+			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Library not found"})
+		}
+		if err := js.EditSchedule(db, lib); err != nil {
+			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to schedule job"})
+		}
+
+		return c.JSON(lib)
+	})
+
+	libraries.Delete("/delete/:id", func(c fiber.Ctx) error {
+		id, err := strconv.Atoi(c.Params("id"))
+		if err != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid library ID"})
+		}
+
+		if _, err := db.Exec("DELETE FROM libraries WHERE id = ?", id); err != nil {
+			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete library"})
+		}
+		js.DeleteJob(id)
+		return c.SendStatus(fiber.StatusOK)
+	})
+
+	// Jobs
+	jobs.Get("/running", func(c fiber.Ctx) error {
+		return c.JSON(fiber.Map{"job": js.RunningJob()})
+	})
+
+	jobs.Post("/run/:id", func(c fiber.Ctx) error {
+		id, err := strconv.Atoi(c.Params("id"))
+		if err != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid library ID"})
+		}
+		go js.RunJob(db, id)
+		return c.JSON(fiber.Map{"message": "Job triggered"})
+	})
+
+	// profiles
+	profiles.Get("/", func(c fiber.Ctx) error {
+		profiles, err := internal.GetHandBrakeProfiles()
+		if err != nil {
+			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to fetch HandBrake profiles"})
+		}
+		return c.JSON(profiles)
+	})
+
+	profiles.Get("/custom/get", func(c fiber.Ctx) error {
+		data, err := os.ReadFile("config/custom-presets.json")
+		if err != nil {
+			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to read custom profile"})
+		}
+		c.Set("Content-Type", "application/json")
+		return c.Send(data)
+	})
+
+	profiles.Put("/custom/set", func(c fiber.Ctx) error {
+		data := c.Body()
+		if !json.Valid(data) {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid JSON"})
+		}
+		if err := os.WriteFile("config/custom-presets.json", data, 0644); err != nil {
+			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save custom profile"})
+		}
+		return c.SendStatus(fiber.StatusOK)
+	})
+
+	// Skiplist
+	skiplist.Get("/get/:id", func(c fiber.Ctx) error {
+		id, err := strconv.Atoi(c.Params("id"))
+		if err != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid library ID"})
+		}
+		rows, err := db.Query("SELECT id, path, description FROM skiplist WHERE library_id = ?", id)
+		if err != nil {
+			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to fetch skiplist"})
+		}
+		defer rows.Close()
+
+		var skiplist []internal.Skip
+		for rows.Next() {
+			var skip internal.Skip
+			if err := rows.Scan(&skip.ID, &skip.Path, &skip.Description); err != nil {
+				return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to parse skiplist data"})
+			}
+			skiplist = append(skiplist, skip)
+		}
+		if skiplist == nil {
+			skiplist = []internal.Skip{}
+		}
+		return c.JSON(skiplist)
+	})
+
+	skiplist.Post("/update/:id", func(c fiber.Ctx) error {
+		var payload struct {
+			Add    []string `json:"add"`
+			Remove []int    `json:"remove"`
+		}
+		id, err := strconv.Atoi(c.Params("id"))
+		if err != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid library ID"})
+		}
+		if err := c.Bind().JSON(&payload); err != nil {
+			return c.Status(fiber.StatusBadRequest).SendString(err.Error())
+		}
+
+		tx, err := db.Begin()
+		if err != nil {
+			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update skip"})
+		}
+		for _, path := range payload.Add {
+			if _, err := tx.Exec("INSERT INTO skiplist (library_id, path, description) VALUES (?, ?, ?)", id, path, "Manually added"); err != nil {
+				tx.Rollback()
+				return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to add skip"})
+			}
+		}
+		for _, idToRemove := range payload.Remove {
+			if _, err := tx.Exec("DELETE FROM skiplist WHERE id = ?", idToRemove); err != nil {
+				tx.Rollback()
+				return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete skip"})
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			tx.Rollback()
+			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update skip"})
+		}
+		return c.SendStatus(fiber.StatusOK)
+	})
+
+	// History
+	history.Get("/get", func(c fiber.Ctx) error {
 		rows, err := db.Query("SELECT text FROM history ORDER BY id DESC LIMIT 1000")
 		if err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to fetch history"})
@@ -243,172 +372,14 @@ func main() {
 		if err := rows.Err(); err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Error iterating history data"})
 		}
-
 		return c.JSON(history)
 	})
 
-	app.Post("/api/updateSkiplist/:id", func(c fiber.Ctx) error {
-		var payload struct {
-			Add    []string `json:"add"`
-			Remove []int    `json:"remove"`
-		}
-
-		idstr := c.Params("id")
-		id, err := strconv.Atoi(idstr)
-		if err != nil {
-			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid library ID"})
-		}
-
-		if err := c.Bind().JSON(&payload); err != nil {
-			return c.Status(fiber.StatusBadRequest).SendString(err.Error())
-		}
-
-		tx, err := db.Begin()
-		if err != nil {
-			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update skip"})
-		}
-
-		for _, path := range payload.Add {
-			_, err := tx.Exec("INSERT INTO skiplist (library_id, path, description) VALUES (?, ?, ?)", id, path, "Manually added")
-			if err != nil {
-				tx.Rollback()
-				return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to add skip"})
-			}
-		}
-
-		for _, idToRemove := range payload.Remove {
-			_, err = tx.Exec("DELETE FROM skiplist WHERE id = ?", idToRemove)
-			if err != nil {
-				tx.Rollback()
-				return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete skip"})
-			}
-		}
-
-		if err := tx.Commit(); err != nil {
-			tx.Rollback()
-			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update skip"})
-		}
-
-		return c.SendStatus(fiber.StatusOK)
-	})
-
-	app.Post("/api/createLibrary", func(c fiber.Ctx) error {
-		var lib internal.Library
-		if err := c.Bind().JSON(&lib); err != nil {
-			return c.Status(fiber.StatusBadRequest).SendString(err.Error())
-		}
-
-		_, err := cron.ParseStandard(lib.Cron)
-		if err != nil {
-			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid cron expression"})
-		}
-
-		configJSON, err := json.Marshal(lib.Config)
-		if err != nil {
-			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to serialize config"})
-		}
-
-		result, err := db.Exec("INSERT INTO libraries (name, cron, config) VALUES (?, ?, ?)", lib.Name, lib.Cron, string(configJSON))
-		if err != nil {
-			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create library"})
-		}
-
-		id, _ := result.LastInsertId()
-		lib.ID = int(id)
-
-		err = js.EditSchedule(db, lib)
-		if err != nil {
-			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to schedule job"})
-		}
-
-		return c.JSON(lib)
-	})
-
-	app.Put("/api/editLibrary", func(c fiber.Ctx) error {
-		var lib internal.Library
-		if err := c.Bind().JSON(&lib); err != nil {
-			return c.Status(fiber.StatusBadRequest).SendString(err.Error())
-		}
-
-		_, err := cron.ParseStandard(lib.Cron)
-		if err != nil {
-			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid cron expression"})
-		}
-
-		configJSON, err := json.Marshal(lib.Config)
-		if err != nil {
-			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to serialize config"})
-		}
-
-		result, err := db.Exec("UPDATE libraries SET name = ?, cron = ?, config = ? WHERE id = ?", lib.Name, lib.Cron, string(configJSON), lib.ID)
-		if err != nil {
-			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update library"})
-		}
-
-		rows, _ := result.RowsAffected()
-		if rows == 0 {
-			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Library not found"})
-		}
-
-		err = js.EditSchedule(db, lib)
-		if err != nil {
-			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to schedule job"})
-		}
-
-		return c.JSON(lib)
-	})
-
-	app.Put("/api/setCustomProfile", func(c fiber.Ctx) error {
-		data := c.Body()
-		if !json.Valid(data) {
-			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid JSON"})
-		}
-
-		if err := os.WriteFile("config/custom-presets.json", data, 0644); err != nil {
-			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save custom profile"})
-		}
-
-		return c.SendStatus(fiber.StatusOK)
-	})
-
-	app.Delete("/api/deleteLibrary/:id", func(c fiber.Ctx) error {
-		idstr := c.Params("id")
-
-		id, err := strconv.Atoi(idstr)
-		if err != nil {
-			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid library ID"})
-		}
-
-		_, err = db.Exec("DELETE FROM libraries WHERE id = ?", id)
-		if err != nil {
-			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete library"})
-		}
-
-		js.DeleteJob(id)
-
-		return c.SendStatus(fiber.StatusOK)
-	})
-
-	app.Delete("/api/history/clear", func(c fiber.Ctx) error {
-		_, err := db.Exec("DELETE FROM history")
-		if err != nil {
+	history.Delete("/clear", func(c fiber.Ctx) error {
+		if _, err := db.Exec("DELETE FROM history"); err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to clear history"})
 		}
-
 		return c.SendStatus(fiber.StatusOK)
-	})
-
-	app.Post("/api/run/:id", func(c fiber.Ctx) error {
-		idstr := c.Params("id")
-
-		id, err := strconv.Atoi(idstr)
-		if err != nil {
-			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid library ID"})
-		}
-
-		go js.RunJob(db, id)
-
-		return c.JSON(fiber.Map{"message": "Job triggered"})
 	})
 
 	app.Use(static.New("./frontend/dist"))

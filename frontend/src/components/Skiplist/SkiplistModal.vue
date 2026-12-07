@@ -17,8 +17,8 @@ const loading = ref(true)
 
 async function loadSkiplist() {
   try {
-    const response = await fetch(`/api/skiplist/${props.id}`)
-    const response2 = await fetch(`/api/libItems/${props.id}`)
+    const response = await fetch(`/api/skiplist/get/${props.id}`)
+    const response2 = await fetch(`/api/libraries/files/${props.id}`)
 
     const skips = await response.json()
     const paths = (await response2.json()) || []
@@ -37,7 +37,7 @@ onMounted(async () => {
 })
 
 async function updateSkips() {
-  await fetch(`/api/updateSkiplist/${props.id}`, {
+  await fetch(`/api/skiplist/update/${props.id}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

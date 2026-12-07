@@ -27,7 +27,7 @@ const dateTimeFormatter = new Intl.DateTimeFormat(undefined, {
 
 async function fetchCurrentJob() {
     try {
-    const response = await fetch('/api/runningJob')
+    const response = await fetch('/api/jobs/running')
       const data = await response.json()
     if (jobInProgress.value !== data.job) {
       jobInProgress.value = data.job
@@ -45,7 +45,7 @@ function startJobPolling() {
 
 async function fetchLibraries() {
   try {
-    const response = await fetch('/api/libraries')
+    const response = await fetch('/api/libraries/list')
     libraries.value = await response.json()
   } catch (error) {
     console.error('Error fetching libraries:', error)
@@ -75,7 +75,7 @@ function openSkiplist(id: number) {
 
 async function deleteLibrary(id: number) {
   try {
-    await fetch(`/api/deleteLibrary/${id}`, {
+    await fetch(`/api/libraries/delete/${id}`, {
       method: 'DELETE',
     })
     libraries.value = libraries.value.filter((l) => l.id !== id)
@@ -86,7 +86,7 @@ async function deleteLibrary(id: number) {
 
 async function startScan(id: number) {
   try {
-    await fetch(`/api/run/${id}`, {
+    await fetch(`/api/jobs/run/${id}`, {
       method: 'POST',
     })
     fetchCurrentJob()

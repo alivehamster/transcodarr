@@ -22,7 +22,7 @@ function showError(message: string) {
 }
 
 async function saveProfile() {
-  const response = await fetch('/api/setCustomProfile', {
+  const response = await fetch('/api/profiles/custom/set', {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
@@ -48,7 +48,7 @@ onMounted(() => {
     editorValue.value = editor?.getValue() ?? ''
   })
 
-  fetch('/api/customProfile')
+  fetch('/api/profiles/custom/get')
     .then((res) => res.text())
     .then((data) => {
       profiles.value = data
