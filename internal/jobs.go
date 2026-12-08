@@ -20,6 +20,12 @@ func NewJobScheduler() *JobScheduler {
 	}
 }
 
+func (js *JobScheduler) SetJobStateCallback(callback func(int)) {
+	js.currentJobMu.Lock()
+	defer js.currentJobMu.Unlock()
+	js.jobStateCallback = callback
+}
+
 func (js *JobScheduler) StartJobs(db *sql.DB) error {
 	rows, err := db.Query("SELECT id, cron FROM libraries")
 	if err != nil {
@@ -77,15 +83,19 @@ func (js *JobScheduler) DeleteJob(libID int) {
 func (js *JobScheduler) RunJob(db *sql.DB, id int) {
 	js.jobMu.Lock()
 	defer js.jobMu.Unlock()
+	js.setCurrentJob(id)
+	defer js.setCurrentJob(0)
+	job(db, id)
+}
+
+func (js *JobScheduler) setCurrentJob(id int) {
 	js.currentJobMu.Lock()
 	js.currentJob = id
+	callback := js.jobStateCallback
 	js.currentJobMu.Unlock()
-	defer func() {
-		js.currentJobMu.Lock()
-		js.currentJob = 0
-		js.currentJobMu.Unlock()
-	}()
-	job(db, id)
+	if callback != nil {
+		callback(id)
+	}
 }
 
 func (js *JobScheduler) RunningJob() int {

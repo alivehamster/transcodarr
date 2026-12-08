@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 import { ring } from 'ldrs'
 
 import LibraryModal from '../components/LibraryModal.vue'
@@ -25,24 +25,6 @@ const dateTimeFormatter = new Intl.DateTimeFormat(undefined, {
   timeStyle: 'short',
 })
 
-async function fetchCurrentJob() {
-    try {
-    const response = await fetch('/api/jobs/running')
-      const data = await response.json()
-    if (jobInProgress.value !== data.job) {
-      jobInProgress.value = data.job
-      fetchLibraries()
-    }
-    } catch (error) {
-      console.error('Error fetching job in progress:', error)
-    }
-}
-
-function startJobPolling() {
-  fetchCurrentJob()
-  setInterval(fetchCurrentJob, 10000)
-}
-
 async function fetchLibraries() {
   try {
     const response = await fetch('/api/libraries/list')
@@ -52,10 +34,46 @@ async function fetchLibraries() {
   }
 }
 
+let ws: WebSocket | null = null
+let reconnectTimer: ReturnType<typeof setTimeout> | undefined
+let isUnmounted = false
+
+function connectWebSocket() {
+  if (isUnmounted) return
+
+  const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
+  ws = new WebSocket(`${protocol}//${location.host}/api/jobs/running`)
+
+  ws.onmessage = (event) => {
+    try {
+      const data = JSON.parse(event.data) as { job: number }
+      if (typeof data.job !== 'number') return
+      if (jobInProgress.value !== data.job) {
+        jobInProgress.value = data.job
+        fetchLibraries()
+      }
+    } catch (error) {
+      console.error('Invalid job state event:', error)
+    }
+  }
+
+  ws.onclose = () => {
+    if (!isUnmounted) {
+      reconnectTimer = setTimeout(connectWebSocket, 10000)
+    }
+  }
+}
+
 onMounted(() => {
   ring.register()
   fetchLibraries()
-  startJobPolling()
+  connectWebSocket()
+})
+
+onUnmounted(() => {
+  isUnmounted = true
+  if (reconnectTimer !== undefined) clearTimeout(reconnectTimer)
+  ws?.close()
 })
 
 function openCreate() {
@@ -89,7 +107,6 @@ async function startScan(id: number) {
     await fetch(`/api/jobs/run/${id}`, {
       method: 'POST',
     })
-    fetchCurrentJob()
   } catch (error) {
     console.error('Error starting scan for library:', error)
   }

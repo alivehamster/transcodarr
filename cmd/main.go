@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"github.com/alivehamster/transcodarr/internal"
+	"github.com/gofiber/contrib/v3/websocket/event"
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/fiber/v3/middleware/static"
 	_ "github.com/mattn/go-sqlite3"
@@ -89,6 +90,7 @@ func main() {
 	}
 
 	js := internal.NewJobScheduler()
+	js.SetJobStateCallback(internal.BroadcastJobState)
 
 	err = js.StartJobs(db)
 	if err != nil {
@@ -249,9 +251,18 @@ func main() {
 	})
 
 	// Jobs
-	jobs.Get("/running", func(c fiber.Ctx) error {
-		return c.JSON(fiber.Map{"job": js.RunningJob()})
-	})
+	jobs.Get("/running", event.New(func(c *event.Websocket) {
+		jobID := js.RunningJob()
+
+		message, err := json.Marshal(struct {
+			Job int `json:"job"`
+		}{Job: jobID})
+		if err != nil {
+			log.Printf("Failed to encode job state: %v", err)
+			return
+		}
+		c.Emit(message, event.TextMessage)
+	}))
 
 	jobs.Post("/run/:id", func(c fiber.Ctx) error {
 		id, err := strconv.Atoi(c.Params("id"))

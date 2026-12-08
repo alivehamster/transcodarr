@@ -24,8 +24,7 @@ docker run -p 8080:8080 -e TZ=TimeZone -v ./config:/app/config -v /path/on/host:
 - Transcoded media filesize compared to original
 
 ## Todo
+- Make job in progress a dropdown with logs of active run
 - Allow inverting filters
-- Group skips by directory
 - Fix History page
 - Webhooks after scans
-- Make job in progress a dropdown with logs of active run

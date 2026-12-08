@@ -36,12 +36,13 @@ type Skip struct {
 }
 
 type JobScheduler struct {
-	scheduler    *cron.Cron
-	jobMap       map[int]cron.EntryID
-	mu           sync.Mutex
-	jobMu        sync.Mutex
-	currentJobMu sync.RWMutex
-	currentJob   int
+	scheduler        *cron.Cron
+	jobMap           map[int]cron.EntryID
+	mu               sync.Mutex
+	jobMu            sync.Mutex
+	currentJobMu     sync.RWMutex
+	currentJob       int
+	jobStateCallback func(int)
 }
 
 type mediaInfoOutput struct {

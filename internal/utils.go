@@ -15,6 +15,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/gofiber/contrib/v3/websocket/event"
 )
 
 var videoExtensions = map[string]struct{}{
@@ -201,4 +203,15 @@ func replaceFile(src string, dst string) error {
 	}
 
 	return nil
+}
+
+func BroadcastJobState(jobID int) {
+	message, err := json.Marshal(struct {
+		Job int `json:"job"`
+	}{Job: jobID})
+	if err != nil {
+		log.Printf("Failed to encode job state: %v", err)
+		return
+	}
+	event.Broadcast(message, event.TextMessage)
 }
