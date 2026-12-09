@@ -81,7 +81,7 @@ func main() {
 			library_id INTEGER NOT NULL,
 			path TEXT,
 			description TEXT,
-			FOREIGN KEY (library_id) REFERENCES libraries(id)
+			FOREIGN KEY (library_id) REFERENCES libraries(id) ON DELETE CASCADE
 		);`
 
 	_, err = db.Exec(createTableSQL)
