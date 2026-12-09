@@ -3,6 +3,7 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -46,6 +47,17 @@ func main() {
 		log.Fatal("Failed to create config directory:", err)
 	}
 
+	if err := os.MkdirAll(filepath.Join(dir, "logs"), 0755); err != nil {
+		log.Fatal("Failed to create logs directory:", err)
+	}
+	logfile, err := os.OpenFile(filepath.Join(dir, "logs/transcodarr.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer logfile.Close()
+	log.SetOutput(io.MultiWriter(os.Stdout, logfile))
+	log.Println("Transcodarr started")
+
 	db, err := sql.Open("sqlite3", filepath.Join(dir, "database.db"))
 	if err != nil {
 		log.Fatal("Failed to open database:", err)
@@ -72,10 +84,6 @@ func main() {
 			lastRun TEXT,
 			config TEXT
 		);
-		CREATE TABLE IF NOT EXISTS history (
-			id INTEGER PRIMARY KEY AUTOINCREMENT,
-			text TEXT
-		);
 		CREATE TABLE IF NOT EXISTS skiplist (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			library_id INTEGER NOT NULL,
@@ -89,7 +97,13 @@ func main() {
 		log.Fatal("Failed to create tables:", err)
 	}
 
-	js := internal.NewJobScheduler()
+	joblogfile, err := os.OpenFile(filepath.Join(dir, "logs/jobs.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer joblogfile.Close()
+
+	js := internal.NewJobScheduler(joblogfile)
 	js.SetJobStateCallback(internal.BroadcastJobState)
 
 	err = js.StartJobs(db)
@@ -104,11 +118,10 @@ func main() {
 	jobs := api.Group("/jobs")
 	profiles := api.Group("/profiles")
 	skiplist := api.Group("/skiplist")
-	history := api.Group("/history")
 
 	// Libraries
 	libraries.Get("/list", func(c fiber.Ctx) error {
-		var libraries []internal.Library
+		libraries := []internal.Library{}
 
 		rows, err := db.Query("SELECT id, name, cron, COALESCE(lastRun, '') FROM libraries")
 		if err != nil {
@@ -255,8 +268,9 @@ func main() {
 		jobID := js.RunningJob()
 
 		message, err := json.Marshal(struct {
-			Job int `json:"job"`
-		}{Job: jobID})
+			Type string `json:"type"`
+			Job  int    `json:"job"`
+		}{Type: "job", Job: jobID})
 		if err != nil {
 			log.Printf("Failed to encode job state: %v", err)
 			return
@@ -360,35 +374,6 @@ func main() {
 		if err := tx.Commit(); err != nil {
 			tx.Rollback()
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update skip"})
-		}
-		return c.SendStatus(fiber.StatusOK)
-	})
-
-	// History
-	history.Get("/get", func(c fiber.Ctx) error {
-		rows, err := db.Query("SELECT text FROM history ORDER BY id DESC LIMIT 1000")
-		if err != nil {
-			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to fetch history"})
-		}
-		defer rows.Close()
-
-		history := []string{}
-		for rows.Next() {
-			var text string
-			if err := rows.Scan(&text); err != nil {
-				return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to parse history data"})
-			}
-			history = append(history, text)
-		}
-		if err := rows.Err(); err != nil {
-			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Error iterating history data"})
-		}
-		return c.JSON(history)
-	})
-
-	history.Delete("/clear", func(c fiber.Ctx) error {
-		if _, err := db.Exec("DELETE FROM history"); err != nil {
-			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to clear history"})
 		}
 		return c.SendStatus(fiber.StatusOK)
 	})

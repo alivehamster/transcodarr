@@ -1,6 +1,7 @@
 package internal
 
 import (
+	"log"
 	"sync"
 
 	"github.com/robfig/cron/v3"
@@ -43,6 +44,7 @@ type JobScheduler struct {
 	currentJobMu     sync.RWMutex
 	currentJob       int
 	jobStateCallback func(int)
+	joblog           *log.Logger
 }
 
 type mediaInfoOutput struct {
@@ -55,4 +57,10 @@ type mediaInfoOutput struct {
 			BitRate        string `json:"BitRate"`        // bits/sec (on "Video" track)
 		} `json:"track"`
 	} `json:"media"`
+}
+
+type wsData struct {
+	Type     string `json:"type"`
+	Job      *int   `json:"job,omitempty"`
+	Terminal []byte `json:"terminal,omitempty"`
 }

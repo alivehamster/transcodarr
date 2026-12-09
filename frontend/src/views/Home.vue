@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
 import { ring } from 'ldrs'
+import { FitAddon } from '@xterm/addon-fit'
+import { Terminal } from '@xterm/xterm';
+import '@xterm/xterm/css/xterm.css'
 
 import LibraryModal from '../components/LibraryModal.vue'
 import SkiplistModal from '../components/Skiplist/SkiplistModal.vue'
@@ -14,11 +17,22 @@ interface Library {
 }
 
 const libraries = ref<Library[]>([])
-const jobInProgress = ref(0)
 const showModal = ref(false)
 const editingId = ref<number | undefined>(undefined)
 const showSkiplistModal = ref(false)
 const skiplistLibraryId = ref<number | undefined>(undefined)
+
+const term = new Terminal({
+  disableStdin: true, // Prevents internal input handling
+  convertEol: true,
+  cursorBlink: false,
+  cursorStyle: 'underline',
+  cursorInactiveStyle: 'none',
+})
+const fitAddon = new FitAddon()
+const terminalContainer = ref<HTMLElement | null>(null)
+const jobInProgress = ref(0)
+let terminalResizeObserver: ResizeObserver | undefined
 
 const dateTimeFormatter = new Intl.DateTimeFormat(undefined, {
   dateStyle: 'medium',
@@ -28,7 +42,7 @@ const dateTimeFormatter = new Intl.DateTimeFormat(undefined, {
 async function fetchLibraries() {
   try {
     const response = await fetch('/api/libraries/list')
-    libraries.value = await response.json()
+    libraries.value = (await response.json()) ?? []
   } catch (error) {
     console.error('Error fetching libraries:', error)
   }
@@ -46,11 +60,17 @@ function connectWebSocket() {
 
   ws.onmessage = (event) => {
     try {
-      const data = JSON.parse(event.data) as { job: number }
-      if (typeof data.job !== 'number') return
-      if (jobInProgress.value !== data.job) {
-        jobInProgress.value = data.job
-        fetchLibraries()
+      const data = JSON.parse(event.data) as { type: string; job?: number; terminal?: string }
+      if (data.type === 'terminal' && typeof data.terminal === 'string') {
+        const bytes = Uint8Array.from(atob(data.terminal), (character) => character.charCodeAt(0))
+        term.write(bytes)
+      }
+      if (data.type === 'job' && typeof data.job === 'number') {
+        if (jobInProgress.value !== data.job) {
+          term.clear()
+          jobInProgress.value = data.job
+          fetchLibraries()
+        }
       }
     } catch (error) {
       console.error('Invalid job state event:', error)
@@ -67,6 +87,15 @@ function connectWebSocket() {
 onMounted(() => {
   ring.register()
   fetchLibraries()
+  if (terminalContainer.value) {
+    term.loadAddon(fitAddon)
+    term.open(terminalContainer.value)
+    fitAddon.fit()
+    terminalResizeObserver = new ResizeObserver(() => fitAddon.fit())
+    terminalResizeObserver.observe(terminalContainer.value)
+  }
+  term.write('\x1b[?25l');
+
   connectWebSocket()
 })
 
@@ -74,6 +103,8 @@ onUnmounted(() => {
   isUnmounted = true
   if (reconnectTimer !== undefined) clearTimeout(reconnectTimer)
   ws?.close()
+  terminalResizeObserver?.disconnect()
+  term.dispose()
 })
 
 function openCreate() {
@@ -125,7 +156,7 @@ function formatDate(dateString: string | undefined) {
 }
 
 function getLibName(id: number) {
-  const lib = libraries.value.find((l) => l.id === id)
+  const lib = libraries.value?.find((l) => l.id === id)
   return lib ? lib.name : 'unknown library'
 }
 </script>
@@ -142,12 +173,16 @@ function getLibName(id: number) {
       </button>
     </div>
 
-    <div v-if="jobInProgress !== 0" class="flex flex-col mb-4 bg-gray-300 p-4 rounded-lg">
+    <div v-show="jobInProgress !== 0" class="flex flex-col mb-4 bg-gray-300 p-4 rounded-lg">
       <h2 class="text-lg">Job in Progress:</h2>
       <span class="flex items-center gap-2">
         <l-ring size="12" stroke="2" bg-opacity="0" speed="2" color="black"></l-ring>
         <p>{{ getLibName(jobInProgress) }}</p>
       </span>
+      <details>
+        <summary class="text-sm text-gray-700 cursor-pointer">Log</summary>
+        <div ref="terminalContainer" class="h-80 overflow-hidden"></div>
+      </details>
     </div>
 
     <div v-if="libraries === null || libraries.length === 0" class="text-gray-500">

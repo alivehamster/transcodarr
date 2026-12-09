@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"log"
@@ -14,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/gofiber/contrib/v3/websocket/event"
 )
@@ -114,17 +112,6 @@ func getBitrate(path string) (int, error) {
 	return int(bitrateFloat) / 1000, nil
 }
 
-func logMsg(msg string) string {
-	log.Println(msg)
-	return fmt.Sprintf("%s %s", time.Now().Format(time.DateTime), msg)
-}
-
-func SaveHistory(db *sql.DB, text string) {
-	if _, err := db.Exec("INSERT INTO history (text) VALUES (?)", text); err != nil {
-		log.Printf("Failed to save history: %s", err.Error())
-	}
-}
-
 func addSkip(db *sql.DB, libID int, path, description string) error {
 	_, err := db.Exec("INSERT INTO skiplist (library_id, path, description) VALUES (?, ?, ?)", libID, path, description)
 	return err
@@ -206,12 +193,24 @@ func replaceFile(src string, dst string) error {
 }
 
 func BroadcastJobState(jobID int) {
-	message, err := json.Marshal(struct {
-		Job int `json:"job"`
-	}{Job: jobID})
+	message, err := json.Marshal(wsData{
+		Type: "job",
+		Job:  &jobID,
+	})
 	if err != nil {
 		log.Printf("Failed to encode job state: %v", err)
 		return
 	}
 	event.Broadcast(message, event.TextMessage)
+}
+
+type BroadcastTerminal struct{}
+
+func (BroadcastTerminal) Write(p []byte) (int, error) {
+	message, err := json.Marshal(wsData{Type: "terminal", Terminal: p})
+	if err != nil {
+		return 0, err
+	}
+	event.Broadcast(message, event.TextMessage)
+	return len(p), nil
 }

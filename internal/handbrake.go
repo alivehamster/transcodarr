@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
+	"log"
 	"os"
 	"os/exec"
 	"strings"
@@ -80,7 +82,7 @@ func loadCustomProfiles(path string, result ProfilesByCategory) {
 	}
 }
 
-func transcode(config Config, path string, outputPath string) error {
+func transcode(config Config, path string, outputPath string, joblog *log.Logger) error {
 
 	args := []string{"-i", path, "-o", outputPath}
 
@@ -91,8 +93,8 @@ func transcode(config Config, path string, outputPath string) error {
 	}
 
 	cmd := exec.Command("HandBrakeCLI", args...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-
-	return cmd.Run()
+	cmd.Stdout = io.MultiWriter(os.Stdout, BroadcastTerminal{}) // don't log encoding updates
+	cmd.Stderr = joblog.Writer()
+	err := cmd.Run()
+	return err
 }
